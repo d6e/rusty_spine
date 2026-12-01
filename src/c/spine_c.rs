@@ -18806,16 +18806,26 @@ unsafe extern "C" fn _readVerticesBinary(
         *bonesCount = 0 as c_int;
         return *verticesLength;
     }
+    // Ported from spine-runtimes c9cd6428dc ("[c] Fix weighted vertex buffer
+    // overflow using realloc growth"). The initial sizes only fit five bone
+    // influences per vertex on average; grow the buffers past that instead of
+    // writing off the end of them.
+    let mut vertexCapacity: c_int = *verticesLength * 3 as c_int * 3 as c_int;
+    let mut boneCapacity: c_int = *verticesLength * 3 as c_int;
+    if vertexCapacity < 8 as c_int {
+        vertexCapacity = 8 as c_int;
+    }
+    if boneCapacity < 8 as c_int {
+        boneCapacity = 8 as c_int;
+    }
     let mut v: *mut c_float = _spMalloc(
-        (::core::mem::size_of::<c_float>() as c_ulong)
-            .wrapping_mul((*verticesLength * 3 as c_int * 3 as c_int) as c_ulong),
+        (::core::mem::size_of::<c_float>() as c_ulong).wrapping_mul(vertexCapacity as c_ulong),
         (b"spine.c\0" as *const u8).cast::<c_char>(),
         10029 as c_int,
     )
     .cast::<c_float>();
     let mut b: *mut c_int = _spMalloc(
-        (::core::mem::size_of::<c_int>() as c_ulong)
-            .wrapping_mul((*verticesLength * 3 as c_int) as c_ulong),
+        (::core::mem::size_of::<c_int>() as c_ulong).wrapping_mul(boneCapacity as c_ulong),
         (b"spine.c\0" as *const u8).cast::<c_char>(),
         10030 as c_int,
     )
@@ -18825,9 +18835,33 @@ unsafe extern "C" fn _readVerticesBinary(
     let mut i: c_int = 0 as c_int;
     while i < vertexCount {
         let mut boneCount: c_int = readVarint(input, 1 as c_int);
+        let requiredBones: c_int = boneIdx + 1 as c_int + boneCount;
+        if requiredBones > boneCapacity {
+            while boneCapacity < requiredBones {
+                boneCapacity += boneCapacity >> 1 as c_int;
+            }
+            b = _spRealloc(
+                b.cast::<c_void>(),
+                (::core::mem::size_of::<c_int>() as c_ulong)
+                    .wrapping_mul(boneCapacity as c_ulong),
+            )
+            .cast::<c_int>();
+        }
         let fresh109 = boneIdx;
         boneIdx += 1;
         *b.offset(fresh109 as isize) = boneCount;
+        let requiredVertices: c_int = vertexIdx + boneCount * 3 as c_int;
+        if requiredVertices > vertexCapacity {
+            while vertexCapacity < requiredVertices {
+                vertexCapacity += vertexCapacity >> 1 as c_int;
+            }
+            v = _spRealloc(
+                v.cast::<c_void>(),
+                (::core::mem::size_of::<c_float>() as c_ulong)
+                    .wrapping_mul(vertexCapacity as c_ulong),
+            )
+            .cast::<c_float>();
+        }
         let mut ii: c_int = 0 as c_int;
         while ii < boneCount {
             let fresh110 = boneIdx;
